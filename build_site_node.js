@@ -77,8 +77,18 @@ function main() {
   fs.writeFileSync(path.join(docsDir, 'data.json'), JSON.stringify(out, null, 1) + '\n', 'utf-8');
 
   // 轻量目录索引（去掉 content）：首屏只加载这个，秒开
-  const index = out.map(({ content, ...rest }) => rest);
+  // docKey：前端同算法，点开单篇时只下这一篇的正文
+  const docKey = p => { let h = 5381; for (let i = 0; i < p.length; i++) h = ((h << 5) + h + p.charCodeAt(i)) | 0; return (h >>> 0).toString(36) + '-' + p.length.toString(36); };
+  const index = out.map(({ content, ...rest }) => ({ ...rest, c: docKey(rest.path) }));
   fs.writeFileSync(path.join(docsDir, 'data-index.json'), JSON.stringify(index) + '\n', 'utf-8');
+
+  // 单篇正文文件：doc/<docKey>.json
+  const docDir = path.join(docsDir, 'doc');
+  if (fs.existsSync(docDir)) for (const f of fs.readdirSync(docDir)) fs.unlinkSync(path.join(docDir, f));
+  fs.mkdirSync(docDir, { recursive: true });
+  for (const it of out) {
+    fs.writeFileSync(path.join(docDir, docKey(it.path) + '.json'), JSON.stringify({ path: it.path, content: it.content }), 'utf-8');
+  }
 
   // 按模块分片（含 content）：点击文章时按需加载
   const SHARDS = {

@@ -440,15 +440,34 @@ function afterData(){
   renderReview();
   renderLegend();
 }
-fetch('data-index.json').then(r => r.json()).then(d => {
-  DATA = d;
-  afterData();
-}).catch(() => fetch('data.json').then(r => r.json()).then(d => {
-  DATA = d;
-  afterData();
-})).catch(() => {
-  document.getElementById('todayItems').innerHTML = '<div class="empty">数据加载失败</div>';
-});
+// 单篇正文：与 build 脚本同算法
+function docKey(p){ let h = 5381; for (let i = 0; i < p.length; i++) h = ((h << 5) + h + p.charCodeAt(i)) | 0; return (h >>> 0).toString(36) + '-' + p.length.toString(36); }
+const _docPromise = {};
+function loadContent(d){
+  const key = d.c || docKey(d.path);
+  if (_docPromise[key]) return _docPromise[key];
+  _docPromise[key] = fetch('doc/' + key + '.json').then(r => r.json()).then(o => {
+    if (o && typeof o.content === 'string') d.content = o.content;
+  }).catch(() => {});
+  return _docPromise[key];
+}
+(function bootData(){
+  const st = document.getElementById('todayItems');
+  if (st) st.innerHTML = '<div class="empty">正在加载目录…🦉（网络较慢时请稍等）</div>';
+  const fail = () => {
+    const el = document.getElementById('todayItems');
+    if (el) el.innerHTML = '<div class="empty">数据加载失败：<a href="javascript:location.reload()" style="color:var(--accent)">点击重试</a></div>';
+  };
+  fetch('data-index.json').then(r => r.json()).then(d => {
+    DATA = d;
+    afterData();
+    // 预加载今日计划正文（首页那一块要用）
+    const today = DATA.find(x => x.key === 'plan' && x.date === new Date(Date.now()+8*3600*1000).toISOString().slice(0,10));
+    if (today) loadContent(today);
+  }).catch(() => {
+    fetch('data.json').then(r => r.json()).then(d => { DATA = d; afterData(); }).catch(fail);
+  });
+})();
 
 function esc(s){ return String(s==null?'':s).replace(/[&<>"']/g, c =>
   ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c])); }
@@ -636,10 +655,13 @@ function openFileByPath(path){
   if (!d) return;
   document.querySelectorAll('.fi').forEach(x => x.classList.toggle('active', x.dataset.path === path));
   if (typeof d.content === 'string') { renderDoc(d); return; }
-  const shard = shardOfKey(d.key);
-  if (!shard) { renderDoc(d); return; }
   document.getElementById('docView').innerHTML = '<div class="empty">正在加载正文…🦉</div>';
-  loadShard(shard).then(() => renderDoc(d));
+  loadContent(d).then(() => {
+    if (typeof d.content === 'string') { renderDoc(d); return; }
+    const shard = shardOfKey(d.key);
+    if (shard) loadShard(shard).then(() => renderDoc(d));
+    else renderDoc(d);
+  });
 }
 
 function openFile(key, path){ openFileByPath(path); }
