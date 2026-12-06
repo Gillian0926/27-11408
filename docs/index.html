@@ -410,12 +410,43 @@ function tick(){ document.getElementById('cd-baoming').textContent = fmt(T_BAOMI
 tick(); setInterval(tick, 1000);
 
 // ---------- 数据加载 ----------
-fetch('data.json').then(r => r.json()).then(d => {
-  DATA = d;
+// 首屏只拉 data-index.json（无正文，百 KB 级），点文章时再按模块拉分片
+const SHARDS = {
+  daily: ['english'],
+  essay: ['essay','essay_bank'],
+  politics: ['politics'],
+  plan: ['plan'],
+  mech: ['mech_home','mech_principle','mech_principle_past','mech_math2_calc','mech_math2_la'],
+  comp: ['comp_home','comp_math_calc','comp_math_la','comp_math_prob','cs408','os','network','ds','co'],
+};
+const KEY_SHARD = {};
+for (const v in SHARDS) SHARDS[v].forEach(k => { KEY_SHARD[k] = v; });
+function shardOfKey(k){ return KEY_SHARD[k] || null; }
+const _loadedShards = new Set();
+const _shardPromise = {};
+function loadShard(v){
+  if (!v || _loadedShards.has(v)) return Promise.resolve();
+  if (_shardPromise[v]) return _shardPromise[v];
+  _shardPromise[v] = fetch('data-' + v + '.json').then(r => r.json()).then(list => {
+    const map = new Map(list.map(x => [x.path, x]));
+    DATA.forEach(d => { const n = map.get(d.path); if (n && typeof n.content === 'string') d.content = n.content; });
+    list.forEach(x => { if (!DATA.some(d => d.path === x.path)) DATA.push(x); });
+    _loadedShards.add(v);
+  }).catch(() => {});
+  return _shardPromise[v];
+}
+function afterData(){
   renderHome();
   renderReview();
   renderLegend();
-}).catch(() => {
+}
+fetch('data-index.json').then(r => r.json()).then(d => {
+  DATA = d;
+  afterData();
+}).catch(() => fetch('data.json').then(r => r.json()).then(d => {
+  DATA = d;
+  afterData();
+})).catch(() => {
   document.getElementById('todayItems').innerHTML = '<div class="empty">数据加载失败</div>';
 });
 
@@ -604,7 +635,11 @@ function openFileByPath(path){
   const d = DATA.find(x => x.path === path);
   if (!d) return;
   document.querySelectorAll('.fi').forEach(x => x.classList.toggle('active', x.dataset.path === path));
-  renderDoc(d);
+  if (typeof d.content === 'string') { renderDoc(d); return; }
+  const shard = shardOfKey(d.key);
+  if (!shard) { renderDoc(d); return; }
+  document.getElementById('docView').innerHTML = '<div class="empty">正在加载正文…🦉</div>';
+  loadShard(shard).then(() => renderDoc(d));
 }
 
 function openFile(key, path){ openFileByPath(path); }

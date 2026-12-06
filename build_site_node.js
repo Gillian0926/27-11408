@@ -75,7 +75,27 @@ function main() {
   const docsDir = path.join(BASE, 'docs');
   if (!fs.existsSync(docsDir)) fs.mkdirSync(docsDir, { recursive: true });
   fs.writeFileSync(path.join(docsDir, 'data.json'), JSON.stringify(out, null, 1) + '\n', 'utf-8');
-  console.log(`${out.length} files -> docs/data.json`);
+
+  // 轻量目录索引（去掉 content）：首屏只加载这个，秒开
+  const index = out.map(({ content, ...rest }) => rest);
+  fs.writeFileSync(path.join(docsDir, 'data-index.json'), JSON.stringify(index) + '\n', 'utf-8');
+
+  // 按模块分片（含 content）：点击文章时按需加载
+  const SHARDS = {
+    daily: ['english'],
+    essay: ['essay', 'essay_bank'],
+    politics: ['politics'],
+    plan: ['plan'],
+    mech: ['mech_home', 'mech_principle', 'mech_principle_past', 'mech_math2_calc', 'mech_math2_la'],
+    comp: ['comp_home', 'comp_math_calc', 'comp_math_la', 'comp_math_prob', 'cs408', 'os', 'network', 'ds', 'co'],
+  };
+  const info = [];
+  for (const [view, keys] of Object.entries(SHARDS)) {
+    const list = out.filter(x => keys.includes(x.key));
+    fs.writeFileSync(path.join(docsDir, `data-${view}.json`), JSON.stringify(list) + '\n', 'utf-8');
+    info.push(`${view}:${list.length}`);
+  }
+  console.log(`${out.length} files -> data.json + data-index.json (${(JSON.stringify(index).length/1024).toFixed(0)}KB) + 分片 [${info.join(', ')}]`);
 }
 
 main();
